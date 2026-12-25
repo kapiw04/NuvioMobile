@@ -4,8 +4,8 @@ This fork extends Nuvio Mobile's internal player. It is based on the upstream `c
 
 ## Setup
 
-1. Install the full APK. The debug package uses `com.nuviodebug.com`, so it can coexist with the official app. Select **Continue Without Account** for local use. If no profile appears, choose **Manage Profiles → Add Profile** and enter a name. An independent build has no official Nuvio, TMDB or Trakt credentials. Local profiles and add-ons are separate from the official app.
-2. Install your existing AIOStreams manifest URLs under **Profile → Content & Discovery**. If your configurations only supply streams, also install your catalog and metadata add-on so Home and Search have titles to show. Check that the **add-on display names** contain the distinct words **Akademik** and **Dom**. A name inside a stream description does not identify a configuration. Keep the corresponding limits set in AIOStreams.
+1. Install the full APK. The debug package uses `com.nuviodebug.com`, so it can coexist with the official app. Starting with Smart Failover v2, use **Sign In** or **Sign In with Link** for a Nuvio account, or select **Continue Without Account** for local use. If no profile appears, choose **Manage Profiles → Add Profile** and enter a name. The APK uses Nuvio’s public client configuration. Local-only profiles remain separate from the official app. The build does not include dedicated TMDB or Trakt developer keys.
+2. If your add-ons haven’t synced, install your existing AIOStreams manifest URLs under **Profile → Content & Discovery**. If your configurations only supply streams, also install your catalog and metadata add-on so Home and Search have titles to show. Check that the **add-on display names** contain the distinct words **Akademik** and **Dom**. A name inside a stream description does not identify a configuration. Keep the corresponding limits set in AIOStreams.
 3. Pick the first source as usual. On Android the original-language audio option and English subtitles are the defaults for an unset preference. Saved language choices and explicit subtitle-off selections take precedence. Find **Smart Failover** in **Profile → Playback → Stream selection**. It uses the existing fallback switch, maximum number of alternatives (default 3) and opening timeout (default 15 seconds). A saved off setting stays off.
 
 During recovery, tap **Sources** on the status message to take over. When the automatic choices run out, **Sources** is also available on the error screen. Manual selection retains the unfiltered list. Choosing an item there is an explicit override.
@@ -29,12 +29,12 @@ Nuvio's existing decoder retries, engine switch for decoder failures, playback p
 
 ## Build and reproduce
 
-Use the repository Gradle wrapper, JDK 21, Android SDK 37.1 and build tools 36.0.0. Create an empty `local.properties` if absent. Upstream's configuration task requires the file even when no service keys are supplied.
+Use Python 3, the repository Gradle wrapper, JDK 21, Android SDK 37.1 and build tools 36.0.0. For the account-enabled build the wrapper reads [Nuvio’s public discovery document](https://api.nuvio.tv/.well-known/nuvio) at build time, checks the service and endpoint, and supplies its public client settings to Gradle. It does not need your email, password or session. For an existing server configuration in `local.properties`, use Gradle directly. Running Gradle with empty settings produces a local-only APK like v1.
 
 ```sh
-test -e local.properties || touch local.properties
-./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
-./gradlew :composeApp:testAndroidHostTest \
+python3 scripts/with-nuvio-login.py -Pnuvio.app.versionName=1.1.0-beta.11-smart.2 \
+  :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
+python3 scripts/with-nuvio-login.py :composeApp:testAndroidHostTest \
   --tests '*features.player.*' --tests '*features.streams.*' \
   --tests '*DirectDebridStreamPreparerTest' --tests '*DirectDebridResolverTest'
 ```
@@ -82,3 +82,7 @@ The main fork files are `SmartSourcePolicy.kt` for restrictions, `SmartFailover.
 The full debug APK passed signature verification. Its SHA-256 matched the installed APK on the Android 11 x86_64 emulator. All 773 selected host tests passed. All four loopback scenarios and the additional disconnected run passed. In four consecutive stall runs the first frame of the replacement was between 8.44 and 8.68 seconds into the clip. Each reached the expected English caption. Neither the oversized file nor the mock Dom installation was contacted.
 
 These tests use local fixtures and ExoPlayer. Live TorBox and AIOStreams accounts, Libmpv recovery on hardware, physical-device battery use and long sessions on mobile networks remain unverified. Provider redirects and server-side behavior are outside the player's control.
+
+## Account sign-in in v2
+
+The v1 APK had empty server settings. Install v2 over v1 without uninstalling. On the Android 11 test emulator, the update retained the local profile. On a clean launch, **Sign In with Link** obtained a code from the live Nuvio service and reached **Waiting for approval**. No account was authorized during this test. Account sync and password sign-in still need a real account to verify.
