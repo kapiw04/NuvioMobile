@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,11 +41,12 @@ sealed interface DeviceLinkAuthState {
         val verificationUrl: String,
         val isCompleting: Boolean = false,
     ) : DeviceLinkAuthState
-    data class Failed(val reason: DeviceLinkAuthFailure) : DeviceLinkAuthState
+    data class Failed(val reason: DeviceLinkAuthFailure, val diagnostic: String) : DeviceLinkAuthState
 }
 
 enum class DeviceLinkAuthFailure {
     Start,
+    Poll,
     Expired,
     Complete,
 }
@@ -82,12 +84,12 @@ object DeviceLinkAuthRepository {
                 pollAndComplete(session, nonce)
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: DeviceLinkAuthException) {
-                log.w(error) { "Device link sign-in stopped" }
-                _state.value = DeviceLinkAuthState.Failed(error.reason)
             } catch (error: Throwable) {
-                log.w(error) { "Device link sign-in failed" }
-                _state.value = DeviceLinkAuthState.Failed(DeviceLinkAuthFailure.Start)
+                currentCoroutineContext().ensureActive()
+                val reason = (error as? DeviceLinkAuthException)?.reason ?: DeviceLinkAuthFailure.Start
+                val diagnostic = error.signInDiagnostic()
+                log.w { "Device link failed at $reason ($diagnostic)" }
+                _state.value = DeviceLinkAuthState.Failed(reason, diagnostic)
             }
         }
     }
@@ -143,7 +145,9 @@ object DeviceLinkAuthRepository {
                 throw error
             } catch (error: Throwable) {
                 consecutiveFailures += 1
-                if (consecutiveFailures >= maxConsecutivePollFailures) throw error
+                if (consecutiveFailures >= maxConsecutivePollFailures) {
+                    throw DeviceLinkAuthException(DeviceLinkAuthFailure.Poll, error)
+                }
                 continue
             }
             consecutiveFailures = 0

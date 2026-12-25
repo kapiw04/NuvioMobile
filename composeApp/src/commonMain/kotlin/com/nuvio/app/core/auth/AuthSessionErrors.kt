@@ -1,5 +1,7 @@
 package com.nuvio.app.core.auth
 
+import com.nuvio.app.core.network.ServerConfigurationRepository
+import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 
 private val invalidSessionMarkers = listOf(
@@ -72,3 +74,29 @@ private fun Throwable.authMessages(): String = buildString {
         current = current.cause
     }
 }.lowercase()
+
+/** A short diagnostic safe to display or log. Supabase exception messages can
+ * contain headers, request bodies and login codes, so never include them here. */
+internal fun Throwable.signInDiagnostic(): String {
+    val server = ServerConfigurationRepository.active.value
+    if (server.backendUrl.isBlank() || server.publishableKey.isBlank()) return "missing server settings"
+    findCause<RestException>()?.let { return "HTTP ${it.statusCode}" }
+    // Supabase 3.4 wraps IO exceptions as text and discards the original cause.
+    // Read only for classification. Never return the raw wrapper or request URL.
+    val failure = findCause<HttpRequestException>()?.message.orEmpty()
+        .substringAfter("failed with message:", "").lowercase()
+    val causes = generateSequence(this) { it.cause }.take(12).mapNotNull { it::class.simpleName }.toList()
+    fun matches(vararg terms: String) = terms.any { term ->
+        term in failure || causes.any { it.contains(term, ignoreCase = true) }
+    }
+    return when {
+        matches("unknownhost", "unable to resolve host", "no address associated", "no such host") -> "DNS lookup failed"
+        matches("ssl", "certificate", "certpath", "tls", "handshake") -> "TLS connection failed"
+        matches("timeout", "timed out") -> "connection timed out"
+        matches("securityexception", "permission denied") -> "network access denied"
+        matches("connectexception", "noroutetohost", "failed to connect", "unreachable") -> "server unreachable"
+        matches("serialization", "decoding") -> "unexpected server response"
+        matches("httprequestexception", "socketexception") -> "connection failed"
+        else -> causes.lastOrNull() ?: "unknown error"
+    }
+}

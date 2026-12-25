@@ -141,13 +141,16 @@ object AuthRepository {
     suspend fun signInWithEmail(email: String, password: String): Result<Unit> = runCatching {
         _error.value = null
         SupabaseProvider.client.auth.signInWith(Email) {
-            this.email = email
+            this.email = email.trim()
             this.password = password
         }
     }.onFailure { e ->
-        log.e(e) { "Email sign-in failed" }
-        _error.value = e.safeAuthErrorDescription()
+        if (e is CancellationException) throw e
+        val diagnostic = e.signInDiagnostic()
+        log.w { "Email sign-in failed ($diagnostic)" }
+        val reason = e.findCause<AuthRestException>()?.errorDescription?.trim()?.takeIf { it.isNotEmpty() }
             ?: getString(Res.string.auth_sign_in_failed)
+        _error.value = "$reason ($diagnostic)"
     }
 
     suspend fun signOut(): Result<Unit> {

@@ -1,11 +1,13 @@
 package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngineConfig
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.errors.IOException
 import io.ktor.utils.io.readAvailable
 
 internal expect fun createApiHttpClient(): HttpClient
+internal expect fun HttpClientEngineConfig.configureAccountRoutes()
 
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 

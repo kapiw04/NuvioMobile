@@ -42,6 +42,7 @@ object SupabaseProvider {
             supabaseKey = configuration.publishableKey,
         ) {
             httpConfig {
+                if (!configuration.isCustom) engine { configureAccountRoutes() }
                 install(BackendRateLimitPlugin) {
                     coordinator = rateLimitCoordinator
                 }

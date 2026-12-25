@@ -87,6 +87,7 @@ import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.DeviceLinkAuthRepository
 import com.nuvio.app.core.auth.DeviceLinkAuthState
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.settings.AppBrandWordmark
 import kotlin.math.abs
 import kotlin.math.cos
@@ -350,6 +351,15 @@ fun AuthScreen(
             }
         }
 
+        val forkVersion = AppVersionConfig.VERSION_NAME.substringAfterLast("-smart.", "")
+        if (forkVersion.isNotEmpty()) {
+            Text(
+                text = "Smart Failover v$forkVersion",
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = statusBarTop + 12.dp, end = 20.dp),
+                color = AuthTextSecondary,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
         if (AppFeaturePolicy.customServerConnectionsEnabled) {
             ServerConnectionMenu(
                 activeServer = serverConnectionState.activeServer,

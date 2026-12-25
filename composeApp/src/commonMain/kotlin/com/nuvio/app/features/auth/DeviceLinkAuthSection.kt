@@ -32,7 +32,9 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_auth_link_cancel
 import nuvio.composeapp.generated.resources.compose_auth_link_code_expired
 import nuvio.composeapp.generated.resources.compose_auth_link_creating_code
-import nuvio.composeapp.generated.resources.compose_auth_link_failed
+import nuvio.composeapp.generated.resources.auth_link_start_failed
+import nuvio.composeapp.generated.resources.auth_link_poll_failed
+import nuvio.composeapp.generated.resources.auth_link_exchange_failed
 import nuvio.composeapp.generated.resources.compose_auth_link_open
 import nuvio.composeapp.generated.resources.compose_auth_link_open_failed
 import nuvio.composeapp.generated.resources.compose_auth_link_sign_in
@@ -169,9 +171,9 @@ internal fun DeviceLinkAuthSection(
                         DeviceLinkAuthFailure.Expired -> {
                             stringResource(Res.string.compose_auth_link_code_expired)
                         }
-                        DeviceLinkAuthFailure.Start,
-                        DeviceLinkAuthFailure.Complete,
-                        -> stringResource(Res.string.compose_auth_link_failed)
+                        DeviceLinkAuthFailure.Start -> stringResource(Res.string.auth_link_start_failed, state.diagnostic)
+                        DeviceLinkAuthFailure.Poll -> stringResource(Res.string.auth_link_poll_failed, state.diagnostic)
+                        DeviceLinkAuthFailure.Complete -> stringResource(Res.string.auth_link_exchange_failed, state.diagnostic)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodyMedium.copy(

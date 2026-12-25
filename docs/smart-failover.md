@@ -32,10 +32,10 @@ Nuvio's existing decoder retries, engine switch for decoder failures, playback p
 Use Python 3, the repository Gradle wrapper, JDK 21, Android SDK 37.1 and build tools 36.0.0. For the account-enabled build the wrapper reads [Nuvio’s public discovery document](https://api.nuvio.tv/.well-known/nuvio) at build time, checks the service and endpoint, and supplies its public client settings to Gradle. It does not need your email, password or session. For an existing server configuration in `local.properties`, use Gradle directly. Running Gradle with empty settings produces a local-only APK like v1.
 
 ```sh
-python3 scripts/with-nuvio-login.py -Pnuvio.app.versionName=1.1.0-beta.11-smart.2 \
+python3 scripts/with-nuvio-login.py -Pnuvio.app.versionName=1.1.0-beta.11-smart.3 -Pnuvio.app.versionCode=170 \
   :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
 python3 scripts/with-nuvio-login.py :composeApp:testAndroidHostTest \
-  --tests '*features.player.*' --tests '*features.streams.*' \
+  --tests '*AccountSignInTest' --tests '*ProfileCreationTest' --tests '*features.player.*' --tests '*features.streams.*' \
   --tests '*DirectDebridStreamPreparerTest' --tests '*DirectDebridResolverTest'
 ```
 
@@ -85,4 +85,16 @@ These tests use local fixtures and ExoPlayer. Live TorBox and AIOStreams account
 
 ## Account sign-in in v2
 
-The v1 APK had empty server settings. Install v2 over v1 without uninstalling. On the Android 11 test emulator, the update retained the local profile. On a clean launch, **Sign In with Link** obtained a code from the live Nuvio service and reached **Waiting for approval**. No account was authorized during this test. Account sync and password sign-in still need a real account to verify.
+The v1 APK had empty server settings. Install the latest APK over v1 without uninstalling. On the Android 11 test emulator, the update retained the local profile. On a clean launch, **Sign In with Link** obtained a code from the live Nuvio service and reached **Waiting for approval**. No account was authorized during this test. Account sync and password sign-in still need a real account to verify.
+
+## Diagnosing sign-in in v3
+
+Check for **Smart Failover v3** in the top right of the sign-in screen. Android shows version code 170. The package and signing certificate are unchanged. Sign-in now reports whether requesting a code, checking approval or importing the approved session failed. A diagnostic such as “DNS lookup failed” or “HTTP 403” helps distinguish a connection failure from a response from the server. Share only the error text. Keep passwords, sign-in codes and verification links private.
+
+The Android account client uses Nuvio’s existing IPv4-first address ordering for the official service. It keeps IPv6 addresses and limits connection setup to four seconds per address within the existing ten-second request timeout. Normal certificate checks still apply. The change does not add automatic retries of password submissions or switch to another account server.
+
+### Verification for v3
+
+The 786 selected host tests passed, including simulated email sign-in, device-link approval, session import, a rejected password, a denied code request and network error handling. These sign-in tests use a local MockWebServer. All five Android 11 playback scenarios above passed again. The installed APK matched the signed release asset by SHA-256.
+
+To check the sign-in screen on a test device, install v3 over v2 and confirm the version label. Disable network access and try **Sign In with Link**. The emulator showed “Couldn’t get a sign-in code (DNS lookup failed).” The exact error can depend on DNS caching. Restore connectivity, reopen the app and try again. The live Nuvio service returned a code and the emulator showed **Waiting for approval** through multiple polls. Cancel the request without approving it. This verifies code creation and the waiting screen. It does not verify approval with a real account or account sync.

@@ -354,6 +354,9 @@
     <string name="compose_auth_link_cancel">Cancel</string>
     <string name="compose_auth_link_code_expired">This code expired.</string>
     <string name="compose_auth_link_creating_code">Creating code…</string>
+    <string name="auth_link_start_failed">Couldn’t get a sign-in code (%1$s).</string>
+    <string name="auth_link_poll_failed">Couldn’t check approval (%1$s).</string>
+    <string name="auth_link_exchange_failed">Couldn’t finish sign-in after approval (%1$s).</string>
     <string name="compose_auth_link_failed">Link sign-in failed.</string>
     <string name="compose_auth_link_open">Open nuvio.tv/link</string>
     <string name="compose_auth_link_open_failed">Couldn't open the link.</string>
