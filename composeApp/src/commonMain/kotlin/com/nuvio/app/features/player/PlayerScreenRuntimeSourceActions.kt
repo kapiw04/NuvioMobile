@@ -373,8 +373,20 @@ internal fun PlayerScreenRuntime.switchToSource(
     val url = stream.playableDirectUrl ?: return
     val sourceIdentityKey = stream.playerSourceIdentityKey()
     if (url == activeSourceUrl) {
+        if (smartRecoveryEnabled && (errorMessage != null || playbackSnapshot.isLoading || playbackSnapshot.endedEarly)) {
+            restartSourceFallback(url, autoSelection = null)
+            prepareRecoveryResume()
+            errorMessage = null
+            showSourcesPanel = false
+            recoveryGeneration++
+        }
         activeSourceIdentityKey = sourceIdentityKey ?: activeSourceIdentityKey
         return
+    }
+    val smart = smartRecoveryEnabled
+    if (smart) {
+        prepareRecoveryResume()
+        pendingEngineSwitchTrackPreference = pendingEngineSwitchTrackPreference?.copy(sourceIdentity = url)
     }
     val currentPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
     flushWatchProgress()
@@ -387,6 +399,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     }
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = url
+    restartSourceFallback(url, autoSelection = null)
     activeSourceAudioUrl = null
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
@@ -403,8 +416,10 @@ internal fun PlayerScreenRuntime.switchToSource(
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, url)
     currentStreamFilename = stream.behaviorHints.filename
     currentStreamInfoHash = stream.infoHash
-    activeInitialPositionMs = currentPositionMs
-    activeInitialProgressFraction = null
+    if (!smart) {
+        activeInitialPositionMs = currentPositionMs
+        activeInitialProgressFraction = null
+    }
     showSourcesPanel = false
     controlsVisible = true
     PlayerStreamsRepository.pauseSearchForPlayback()
@@ -584,8 +599,9 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         contentType = contentType,
         settings = playerSettingsUiState,
         currentStreamBingeGroup = currentStreamBingeGroup,
-        currentAddonId = activeStream?.addonId,
-        currentAddonName = activeStream?.addonName,
+        currentAddonId = activeProviderAddonId,
+        currentAddonName = activeProviderName,
+        history = playbackHistory.takeIf { smartRecoveryEnabled },
         onDownloadedEpisodeSelected = { item, episode ->
             if (isCurrentRequest()) switchToDownloadedEpisode(item, episode, isAutoPlay = automatic)
         },
@@ -621,6 +637,7 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
 }
 
 internal fun PlayerScreenRuntime.openSourcesPanel() {
+    cancelSmartRecovery()
     val vid = activeVideoId ?: return
     PlayerStreamsRepository.loadSources(
         type = contentType ?: parentMetaType,

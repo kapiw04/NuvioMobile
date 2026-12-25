@@ -350,6 +350,7 @@ data class StreamsUiState(
     val emptyStateReason: StreamsEmptyStateReason? = null,
     val autoPlayStream: StreamItem? = null,
     val autoPlayCandidates: List<StreamItem> = emptyList(),
+    val autoPlayFailures: Int = 0,
     val isDirectAutoPlayFlow: Boolean = false,
     val showDirectAutoPlayOverlay: Boolean = false,
     val overlayMessage: String? = null,

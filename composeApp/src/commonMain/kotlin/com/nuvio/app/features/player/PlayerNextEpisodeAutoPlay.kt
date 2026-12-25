@@ -1,5 +1,9 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.isIos
+import com.nuvio.app.features.streams.SmartSourcePolicy
+import com.nuvio.app.features.streams.matchingAddonStreams
+import com.nuvio.app.features.streams.explicitDomSelection
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -86,6 +90,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     currentStreamBingeGroup: String?,
     currentAddonId: String?,
     currentAddonName: String?,
+    history: PlaybackHistory? = null,
     onDownloadedEpisodeSelected: (DownloadItem, MetaVideo) -> Unit,
     /** The source auto-play picked, the episode, and the sources tried before the source. */
     onEpisodeStreamSelected: (StreamItem, MetaVideo, PlayerSourceFallbackTried) -> Unit,
@@ -193,6 +198,23 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             .toSet() + UsenetPlayback.autoPlayAddonNames()
         val debridSettings = DebridSettingsRepository.snapshot()
 
+        val policy = SmartSourcePolicy(
+            movie = false, season = nextVideo.season, episode = nextVideo.episode,
+            durationMs = (nextVideo.runtime ?: 0) * 60_000L,
+            addonId = currentAddonId?.takeIf { it.startsWith("addon:") },
+            addonName = currentAddonName.takeIf { currentAddonId?.startsWith("addon:") == true },
+            allowDomStart = settings.explicitDomSelection(),
+        )
+
+        fun permitted(streams: List<StreamItem>): List<StreamItem> {
+            if (isIos) return streams
+            val allowed = matchingAddonStreams(
+                streams.filter(policy::permits), settings, installedAddonNames,
+                debridSettings.canResolvePlayableLinks, debridSettings.activeResolverProviderId,
+            )
+            return history?.rank(allowed, policy.durationMs) ?: allowed
+        }
+
         val timeoutSeconds = settings.streamAutoPlayTimeoutSeconds
         val watchedPassesFilters = currentAddonName != null && if (currentAddonName in installedAddonNames) {
             effectiveSource != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY &&
@@ -229,7 +251,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
 
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
             StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = streams,
+                streams = permitted(streams),
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
                 source = effectiveSource,
@@ -261,7 +283,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
             if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
             return StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = streams,
+                streams = permitted(streams),
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
                 source = effectiveSource,
@@ -361,7 +383,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 },
                 nextCandidate = { failed, triedKeys ->
                     nextSourceFallbackCandidate(
-                        streams = orderedStreams(PlayerStreamsRepository.episodeStreamsState.value.groups),
+                        streams = permitted(orderedStreams(PlayerStreamsRepository.episodeStreamsState.value.groups)),
                         settings = settings,
                         triedKeys = triedKeys,
                         failedAddonId = failed.addonId,
@@ -381,7 +403,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 forceRefresh = true,
             )
         }
-        val selected = resolveRun?.resolved
+        val selected = resolveRun?.resolved?.takeIf { isIos || policy.permits(it) }
         onSearchingChanged(false)
         if (selected != null) {
             onSourceNameChanged((selected.name?.takeIf { it.isNotBlank() } ?: selected.addonName).trim())

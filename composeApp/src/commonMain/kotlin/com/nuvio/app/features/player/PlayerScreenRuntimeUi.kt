@@ -1,5 +1,11 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import com.nuvio.app.features.player.skip.creditsStartSeconds
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.tracking.TrackingScrobbleCoordinator
@@ -271,15 +277,25 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     onSnapshot = { snapshot ->
                         if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
                         refreshAudioTracksIfChanged()
-                        if (!snapshot.isLoading) initialLoadCompleted = true
+                        if (!snapshot.isLoading && !snapshot.isOpening && !playbackSnapshot.endedEarly) {
+                            initialLoadCompleted = true
+                            if (snapshot.isPlaying && smartRecoveryEnabled && errorMessage != null) errorMessage = null
+                        }
                         if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
-                        if (snapshot.isEnded) {
+                        if (playbackSnapshot.isEnded) {
                             shouldPlay = false
                             controlsVisible = !playerControlsLocked
                         }
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                        if (message != null && smartRecoveryEnabled) {
+                            if (playerController?.decoderFailed == true && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
+                                return@PlatformPlayerSurface
+                            }
+                            recover(RecoveryCause.Error, message)
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
@@ -294,6 +310,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         if (message != null && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
                             return@PlatformPlayerSurface
                         }
+                        if (message == null && smartRecoveryEnabled && errorMessage != null) return@PlatformPlayerSurface
                         errorMessage = message
                         if (message != null) {
                             scrubbingPositionMs = null
@@ -343,6 +360,20 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 p2pRebufferProgress = p2pRebufferProgress,
                 folded = fold != null,
             )
+            recoveryStatus?.let { status ->
+                val label = when (status) {
+                    RecoveryStatus.Offline -> Res.string.smart_waiting
+                    RecoveryStatus.Searching -> Res.string.smart_searching
+                    RecoveryStatus.Switching -> Res.string.smart_switching
+                }
+                Text(
+                    text = stringResource(label) + "   ·   " + stringResource(Res.string.compose_player_sources),
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
+                        .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                        .clickable { openSourcesPanel() }.padding(horizontal = 18.dp, vertical = 12.dp),
+                )
+            }
         }
     }
     Box(modifier = panelModifier) {
@@ -584,7 +615,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         metrics = metrics,
         horizontalSafePadding = horizontalSafePadding,
         onUnlock = { unlockPlayerControls() },
-        showOpeningOverlay = playerSettingsUiState.showLoadingOverlay && !initialLoadCompleted && errorMessage == null,
+        showOpeningOverlay = recoveryStatus == null && playerSettingsUiState.showLoadingOverlay && !initialLoadCompleted && errorMessage == null,
         backdropArtwork = background ?: poster,
         logo = logo,
         title = title,
@@ -645,7 +676,8 @@ private fun BoxScope.RenderPlaybackOverlays(
         stillWatchingCountdown = stillWatchingCountdown,
         onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
         onExitStillWatching = { exitFromStillWatching() },
-        errorMessage = errorMessage,
+        errorMessage = errorMessage.takeUnless { showSourcesPanel },
+        onChooseSource = if (smartRecoveryEnabled) ({ openSourcesPanel() }) else null,
             onDismissError = {
                 flushWatchProgress()
                 args.onBack()

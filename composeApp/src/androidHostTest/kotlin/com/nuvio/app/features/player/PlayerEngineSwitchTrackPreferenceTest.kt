@@ -386,6 +386,31 @@ class PlayerEngineSwitchTrackPreferenceTest {
         assertNull(runtime.pendingEngineSwitchTrackPreference)
     }
 
+    @Test
+    fun replacementRestoresLanguagesWithDifferentIdsAndReorderedTracks() {
+        val runtime = runtime()
+        runtime.playerController = FakeController(
+            AndroidPlaybackEngine.ExoPlayer,
+            listOf(AudioTrack(0, id = "1", label = "Main", language = "ja", isSelected = true)),
+            listOf(SubtitleTrack(0, id = "2", label = "English", language = "en", isSelected = true)),
+        )
+        runtime.initialLoadCompleted = true
+        runtime.initialSeekApplied = true
+        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = false, positionMs = 50_000, durationMs = 200_000))
+        runtime.recoveryStatus = RecoveryStatus.Switching
+        val next = com.nuvio.app.features.streams.StreamItem(url = "https://example.com/new", addonId = "a", addonName = "A")
+        runtime.playReplacementSource(next, next.url!!, "item")
+        val controller = FakeController(
+            AndroidPlaybackEngine.ExoPlayer,
+            listOf(AudioTrack(0, id = "1", label = "Main", language = "fr"), AudioTrack(1, id = "3", label = "Japan", language = "ja")),
+            listOf(SubtitleTrack(0, id = "2", label = "French", language = "fr"), SubtitleTrack(1, id = "4", label = "English", language = "en")),
+        )
+        runtime.playerController = controller
+        runtime.refreshTracks()
+        assertEquals(listOf(1), controller.audioSelections)
+        assertEquals(listOf(1), controller.subtitleSelections)
+    }
+
     private fun failoverRuntime(): PlayerScreenRuntime = runtime().apply {
         playerController = FakeController(playbackEngine = AndroidPlaybackEngine.ExoPlayer)
         playerSettingsUiState = playerSettingsUiState.copy(autoSwitchPlaybackEngineOnError = true)

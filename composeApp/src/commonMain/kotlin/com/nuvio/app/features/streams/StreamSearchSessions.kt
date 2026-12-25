@@ -128,6 +128,19 @@ internal object StreamSearchSessions {
         )
     }
 
+    /** Reuse one installation's already completed result without starting any new searches. */
+    suspend fun heldAddonStreams(
+        profileId: Int, type: String, videoId: String, season: Int?, episode: Int?, addonId: String,
+    ): List<StreamItem>? = mutex.withLock {
+        removeExpiredLocked()
+        val session = sessions.entries.lastOrNull { (key, session) ->
+            !session.invalidated && key.profileId == profileId && key.type == type && key.videoId == videoId &&
+                key.season == season && key.episode == episode
+        }?.value
+        session?.progress?.value?.completions?.filterIsInstance<StreamLoadCompletion.Addon>()
+            ?.firstOrNull { it.group.addonId == addonId }?.group?.streams
+    }
+
     /** Drops every held search, for example after the source setup or the profile changed. */
     suspend fun clear() = mutex.withLock {
         sessions.values.forEach { it.cancel() }

@@ -74,6 +74,7 @@ internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
         playbackEngine = playbackEngineOverride,
+        recoveryGeneration = recoveryGeneration,
     )
 
 internal val PlayerScreenRuntime.sourcePlaybackKey: PlaybackKey
@@ -133,6 +134,10 @@ internal fun PlayerScreenRuntime.currentLaunch(launch: PlayerLaunch): PlayerLaun
         pauseDescription = activePauseDescription,
         providerName = activeProviderName,
         providerAddonId = activeProviderAddonId,
+        stream = activeStream,
+        sourceFromLinkCache = activeSourceUrl == linkCacheSourceUrl,
+        sourceAutoSelected = activeSourceUrl == autoSelectedSourceUrl,
+        subtitleExtras = activeSubtitleExtras,
         videoId = activeVideoId,
         torrentInfoHash = activeTorrentInfoHash,
         torrentFileIdx = activeTorrentFileIdx,

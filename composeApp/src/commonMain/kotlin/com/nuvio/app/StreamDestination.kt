@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.streams.canReuse
+import com.nuvio.app.features.streams.startPolicy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -302,6 +304,10 @@ internal fun StreamDestination(
         )
     }
 
+    fun automaticPolicy() = startPolicy(
+        launch.type, effectiveVideoId, launch.parentMetaId, launch.seasonNumber, launch.episodeNumber, playerSettings,
+    )
+
     var reuseHandled by rememberSaveable(launch.videoId, effectiveVideoId) { mutableStateOf(false) }
     var reuseNavigated by remember { mutableStateOf(false) }
     LaunchedEffect(effectiveVideoId, hasResolvedVideoId, playerSettings.streamReuseLastLinkEnabled, launch.manualSelection) {
@@ -319,6 +325,7 @@ internal fun StreamDestination(
         )
         val maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
         val cached = StreamLinkCacheRepository.getValid(cacheKey, maxAgeMs)
+            ?.takeIf { isIos || it.canReuse(automaticPolicy(), playerSettings) }
         if (cached != null && !cached.nzbUrl.isNullOrBlank()) {
             // A built-in Usenet release opens again with today's providers, unless it cannot or has
             // failed for good since; the list then shows as usual.
@@ -586,7 +593,7 @@ internal fun StreamDestination(
                     if (!hasNextCandidate) {
                         resolved.toastMessage()?.let { NuvioToastController.show(it) }
                     }
-                    if (!hasNextCandidate && resolved == DirectDebridPlayableResult.Stale) {
+                    if (isIos && !hasNextCandidate && resolved == DirectDebridPlayableResult.Stale) {
                         StreamsRepository.reload(
                             type = launch.type,
                             videoId = effectiveVideoId,
@@ -601,6 +608,10 @@ internal fun StreamDestination(
             }
         } else {
             selectedStream
+        }
+        if (!isIos && stream.isInstalledAddonStream && !automaticPolicy().permits(stream)) {
+            StreamsRepository.skipAutoPlayStream(selectedStream)
+            return@LaunchedEffect
         }
         val sourceUrl = stream.playableDirectUrl
         if (sourceUrl == null && stream.needsLocalDebridResolve && stream.p2pInfoHash != null) {

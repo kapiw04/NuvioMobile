@@ -29,7 +29,11 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
         saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     }
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
-    if (initialLoadCompleted) {
+    val smart = recoveryStatus == RecoveryStatus.Switching
+    if (smart) {
+        prepareRecoveryResume()
+        pendingEngineSwitchTrackPreference = pendingEngineSwitchTrackPreference?.copy(sourceIdentity = url)
+    } else if (initialLoadCompleted) {
         activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
         activeInitialProgressFraction = null
     }
@@ -56,7 +60,7 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
     currentStreamFilename = stream.behaviorHints.filename
     currentStreamInfoHash = stream.infoHash
     showSourcesPanel = false
-    controlsVisible = true
+    if (!smart) controlsVisible = true
 }
 
 /** Shows [message] as the playback error unless the next matching source is tried instead. */
@@ -115,6 +119,7 @@ internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
 internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: String?): Boolean {
+    if (smartRecoveryEnabled) return false
     if (sourceFallbackJob?.isActive == true) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
@@ -213,6 +218,7 @@ internal fun nextSourceFallbackCandidate(
     activeResolverProviderId: String? = DebridSettingsRepository.snapshot().activeResolverProviderId,
 ): StreamItem? {
     val untried = streams.filterNot { stream ->
+        if (!isIos && failedAddonId?.startsWith("addon:") == true && stream.addonId != failedAddonId) return@filterNot true
         val key = stream.playerSourceIdentityKey()
         (key != null && key in triedKeys) ||
             (failedInfoHash != null && stream.addonId == failedAddonId &&

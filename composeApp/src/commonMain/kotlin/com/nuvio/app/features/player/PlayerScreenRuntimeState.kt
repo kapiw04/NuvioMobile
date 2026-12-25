@@ -36,7 +36,7 @@ import kotlin.time.TimeMark
 internal data class PendingEngineSwitchTrackPreference(
     val sourceIdentity: String,
     val capturedController: PlayerEngineController?,
-    val targetEngine: AndroidPlaybackEngine,
+    val targetEngine: AndroidPlaybackEngine?,
     val preference: PersistedPlayerTrackPreference,
     val hasAudioSelection: Boolean,
     val hasSubtitleSelection: Boolean,
@@ -262,6 +262,11 @@ internal class PlayerScreenRuntime(
     var linkCacheSourceUrl: String? = args.sourceUrl.takeIf { args.sourceFromLinkCache && it.isNotBlank() }
     /** URL picked by auto source selection; only this source falls back to the next match on failure. */
     var autoSelectedSourceUrl: String? = args.sourceUrl.takeIf { args.sourceAutoSelected && it.isNotBlank() }
+    var recovery = RecoverySession()
+    var recoveryJob: Job? = null
+    val playbackHistory = PlaybackHistory()
+    var recoveryStatus by mutableStateOf<RecoveryStatus?>(null)
+    var recoveryGeneration by mutableStateOf(0)
     var sourceFallbackAttempts = 0
     val sourceFallbackTriedKeys = mutableSetOf<String>()
     var sourceFallbackJob: Job? = null

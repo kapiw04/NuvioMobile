@@ -85,6 +85,7 @@ private fun rememberNetworkCondition(): NetworkCondition {
 
 @Composable
 internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
+    BindSmartRecovery()
     val networkCondition = rememberNetworkCondition()
     val currentFeedback = liveGestureFeedback ?: gestureFeedback
     LaunchedEffect(currentFeedback) {
@@ -166,6 +167,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
         // A source that does not finish loading within the configured time counts as failed when
         // falling back to the next source. It has an effect only where that fallback applies.
+        if (smartRecoveryEnabled) return@LaunchedEffect
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
         delay(startupTimeoutSeconds * 1_000L)
         if (!initialLoadCompleted && errorMessage == null) {
@@ -398,7 +400,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
 
         val pending = pendingEngineSwitchTrackPreference ?: return@LaunchedEffect
-        if (playerController?.playbackEngine == pending.targetEngine) {
+        if (pending.targetEngine == null || playerController?.playbackEngine == pending.targetEngine) {
             // The new engine never exposed a matching track: drop the carry-over.
             clearPendingEngineSwitchTrackPreference()
         }    }
@@ -478,6 +480,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 // re-reads its launch from the store).
                 PlayerLaunchStore.markExited(launchId)
             }
+            cancelSmartRecovery()
             playerController?.clearNowPlayingInfo()
             P2pStreamingEngine.shutdown()
             cancelNextEpisodePreload()

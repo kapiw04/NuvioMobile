@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import nuvio.composeapp.generated.resources.compose_player_sources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -282,6 +283,7 @@ internal fun PauseMetadataOverlay(
 @Composable
 internal fun ErrorModal(
     message: String,
+    onChooseSource: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     Box(
@@ -311,6 +313,11 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (onChooseSource != null) {
+                androidx.compose.material3.TextButton(onClick = onChooseSource) {
+                    Text(stringResource(Res.string.compose_player_sources), color = Color.White)
+                }
+            }
             Surface(
                 modifier = Modifier
                     .padding(top = 4.dp)

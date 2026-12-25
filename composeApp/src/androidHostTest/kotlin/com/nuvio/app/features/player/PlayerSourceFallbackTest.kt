@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import kotlinx.coroutines.CompletableDeferred
+import com.nuvio.app.features.streams.StreamBehaviorHints
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.Modifier
@@ -157,6 +159,196 @@ class PlayerSourceFallbackTest {
         assertNull(runtime.autoSelectedSourceUrl)
         assertEquals(0, runtime.sourceFallbackAttempts)
         assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
+    }
+
+    private val connected = object : RecoveryNetwork {
+        override fun online() = true
+        override suspend fun awaitOnline() = error("Unexpected wait")
+    }
+
+    private fun campus() = runtime(autoSelected = false, initialPositionMs = 42_000L).apply {
+        activeProviderAddonId = "addon:aio:campus"
+        activeProviderName = "Akademik"
+        activeSeasonNumber = 1
+        activeEpisodeNumber = 2
+        activeVideoId = "tt2026:1:2"
+        activeStream = campusSource(failedUrl, 700_000_000)
+        playerSettingsUiState = settings().copy(streamAutoPlayMode = StreamAutoPlayMode.MANUAL)
+    }
+
+    private fun campusSource(url: String, size: Long = 300_000_000) = StreamItem(
+        addonId = "addon:aio:campus", addonName = "Akademik", url = url,
+        behaviorHints = StreamBehaviorHints(videoSize = size),
+    )
+
+    @Test fun startupKeepsPendingResumeAndRejectsDomAndOversizeBeforeOpening() {
+        val player = campus()
+        val valid = campusSource("https://local/good")
+        val sources = listOf(
+            valid.copy(addonId = "addon:aio:home", addonName = "Dom"),
+            campusSource("https://local/large", 750_000_000), valid,
+        )
+        player.recover(RecoveryCause.Opening, "failed", connected, { sources }, { true })
+        assertEquals(valid, player.activeStream)
+        assertEquals(42_000L, player.activeInitialPositionMs)
+        assertEquals("tt2026:1:2", player.activeVideoId)
+        assertEquals(1, player.sourceFallbackAttempts)
+        assertNull(player.errorMessage)
+    }
+
+    @Test fun stallResumesFromLastRenderedPositionAndOldCallbacksAreRejected() {
+        val player = campus()
+        val old = player.activePlaybackKey
+        player.initialSeekApplied = true
+        player.initialLoadCompleted = true
+        player.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = false, positionMs = 80_123, durationMs = 900_000))
+        player.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = true, positionMs = 0, durationMs = 900_000))
+        val light = campusSource("https://local/light")
+        player.recover(RecoveryCause.Buffering, "failed", connected, {
+            listOf(campusSource("https://local/larger", 710_000_000), light)
+        }, { true })
+        assertEquals(light, player.activeStream)
+        assertEquals(80_123L, player.activeInitialPositionMs)
+        assertFalse(player.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isEnded = true), old))
+    }
+
+    @Test fun duplicateErrorsAndManualOverrideCancelThePendingLookup() {
+        val player = campus()
+        val search = CompletableDeferred<List<StreamItem>>()
+        var lookups = 0
+        repeat(3) {
+            player.recover(RecoveryCause.Error, "failed", connected, { lookups++; search.await() }, { true })
+        }
+        assertEquals(1, lookups)
+        player.restartSourceFallback("https://local/picked", null)
+        player.activeSourceUrl = "https://local/picked"
+        search.complete(listOf(campusSource("https://local/late")))
+        assertEquals("https://local/picked", player.activeSourceUrl)
+        assertNull(player.recoveryStatus)
+    }
+
+    @Test fun workerCompletionReturnsToPlayerThreadBeforeReadingTracksOrSwitching() {
+        val player = campus()
+        val search = CompletableDeferred<List<StreamItem>>()
+        val replacement = campusSource("https://local/replacement")
+        var thread: Thread? = null
+        player.recover(RecoveryCause.Error, "failed", connected, { search.await() }, {
+            thread = Thread.currentThread()
+            true
+        })
+        thread = null
+        kotlin.concurrent.thread { search.complete(listOf(replacement)) }.join()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(android.os.Looper.getMainLooper().thread, thread)
+        assertEquals(replacement, player.activeStream)
+    }
+
+    @Test fun outageReopensSameStreamWithoutLookupOrPenalty() {
+        val player = campus()
+        val online = CompletableDeferred<Unit>()
+        val network = object : RecoveryNetwork {
+            override fun online() = online.isCompleted
+            override suspend fun awaitOnline() = online.await()
+        }
+        val old = player.activePlaybackKey
+        var fetched = false
+        player.recover(RecoveryCause.Error, "failed", network, { fetched = true; emptyList() }, { true })
+        assertEquals(RecoveryStatus.Offline, player.recoveryStatus)
+        online.complete(Unit)
+        assertFalse(fetched)
+        assertEquals(failedUrl, player.activeSourceUrl)
+        assertEquals(0, player.sourceFallbackAttempts)
+        assertEquals(42_000L, player.activeInitialPositionMs)
+        assertFalse(old == player.activePlaybackKey)
+    }
+
+    @Test fun exhaustedOutagesNeverStartAReplacementSearch() {
+        val player = campus()
+        val network = object : RecoveryNetwork {
+            var connected = false
+            override fun online() = connected
+            override suspend fun awaitOnline() { connected = true }
+        }
+        repeat(3) {
+            network.connected = false
+            player.recover(RecoveryCause.Error, "failed", network, { error("Unexpected lookup") }, { true })
+        }
+        assertEquals(2, player.recoveryGeneration)
+        assertEquals(0, player.sourceFallbackAttempts)
+        assertTrue(player.errorMessage != null)
+    }
+
+    @Test fun repeatedFailuresStopAtBudgetWithoutCycling() {
+        val player = campus()
+        player.playerSettingsUiState = player.playerSettingsUiState.copy(streamAutoPlayFallbackMaxSources = 2)
+        val options = listOf(failedUrl, "https://local/b", "https://local/b", "https://local/c", "https://local/d")
+        repeat(4) {
+            player.recover(RecoveryCause.Error, "failed", connected, { options.map { campusSource(it) } }, { true })
+        }
+        assertEquals("https://local/c", player.activeSourceUrl)
+        assertEquals(2, player.sourceFallbackAttempts)
+        assertEquals("failed", player.errorMessage)
+    }
+
+    @Test fun expiringLinksGetOnlyOneFreshCredentialAttempt() {
+        val player = campus()
+        val old = player.activeStream!!.copy(infoHash = HASH)
+        player.activeStream = old
+        player.linkCacheSourceUrl = failedUrl
+        val requests = mutableListOf<Boolean>()
+        val fresh = old.copy(url = "https://local/file?token=new")
+        val different = campusSource("https://local/different")
+        repeat(2) {
+            player.recover(RecoveryCause.Error, "failed", connected, { refresh ->
+                requests += refresh
+                listOf(different, fresh)
+            }, { true })
+            if (it == 0) assertEquals(fresh.url, player.activeSourceUrl)
+        }
+        assertEquals(listOf(true, false), requests)
+        assertEquals(different.url, player.activeSourceUrl)
+    }
+
+    @Test fun noSourceChangeWhilePausedScrubbingOrChoosingManually() {
+        val player = campus()
+        var queries = 0
+        fun error() = player.recover(RecoveryCause.Error, "failed", connected, { queries++; emptyList() }, { true })
+        player.shouldPlay = false
+        error()
+        player.shouldPlay = true
+        player.isScrubbingTimeline = true
+        error()
+        player.isScrubbingTimeline = false
+        player.showSourcesPanel = true
+        error()
+        player.showSourcesPanel = false
+        player.playerSettingsUiState = player.playerSettingsUiState.copy(streamAutoPlayFallbackOnFailure = false)
+        error()
+        assertEquals(0, queries)
+        assertEquals(failedUrl, player.activeSourceUrl)
+    }
+
+    @Test fun earlyEndUsesReachedPositionAndKeepsEpisode() {
+        val player = campus()
+        player.initialSeekApplied = true
+        player.initialLoadCompleted = true
+        val playing = PlayerPlaybackSnapshot(isLoading = false, isPlaying = true, positionMs = 321_000, durationMs = 1_800_000)
+        player.updatePlaybackSnapshot(playing)
+        player.updatePlaybackSnapshot(playing.copy(isPlaying = false, isEnded = true, positionMs = 1_800_000))
+        assertTrue(player.playbackSnapshot.endedEarly)
+        player.recover(RecoveryCause.EarlyEnd, "failed", connected, { listOf(campusSource("https://local/new")) }, { true })
+        assertEquals(321_000L, player.activeInitialPositionMs)
+        assertEquals("tt2026:1:2", player.activeVideoId)
+        assertEquals(2, player.activeEpisodeNumber)
+    }
+
+    @Test fun sameSourceReopenBudgetSurvivesSpuriousReadyEvents() {
+        val session = PlaybackReopenSession(null)
+        val results = List(4) {
+            session.onReady()
+            session.onFailure(PlaybackSourceFailure.ClosedStream, 120_000L, 3_600_000L)
+        }
+        assertEquals(listOf(true, true, false, false), results)
     }
 
     private fun settings() = PlayerSettingsUiState(

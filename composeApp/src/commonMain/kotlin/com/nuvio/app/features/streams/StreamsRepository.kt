@@ -1,5 +1,8 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.player.PlaybackConnectivity
+import com.nuvio.app.features.player.playerSourceIdentityKey
+import com.nuvio.app.isIos
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.addons.AddonRepository
@@ -299,9 +302,21 @@ object StreamsRepository {
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             var autoSelectTriggered = false
             var timeoutElapsed = false
+            val policy = startPolicy(type, videoId, parentMetaId, season, episode, playerSettings)
+            fun allowedStreams(): List<StreamItem> {
+                val streams = _uiState.value.groups.flatMap { it.streams }
+                if (isIos) return streams
+                val allowed = streams.filter { !it.isInstalledAddonStream || policy.permits(it) }
+                if (persistedBingeGroup == null) return allowed
+                // The filename and hash fast paths below otherwise bypass the normal filters.
+                return matchingAddonStreams(
+                    allowed, playerSettings, installedAddonNames, debridSettings.canResolvePlayableLinks,
+                    debridSettings.activeResolverProviderId,
+                )
+            }
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
                 StreamAutoPlaySelector.evaluateAutoPlayStream(
-                    streams = _uiState.value.groups.flatMap { it.streams },
+                    streams = allowedStreams(),
                     mode = autoPlayMode,
                     regexPattern = playerSettings.streamAutoPlayRegex,
                     source = playerSettings.streamAutoPlaySource,
@@ -340,7 +355,7 @@ object StreamsRepository {
 
                 // Try binge group + filename first (most precise), then infoHash
                 if (persistedBingeGroup != null && !timeoutElapsed) {
-                    val allStreams = _uiState.value.groups.flatMap { it.streams }
+                    val allStreams = allowedStreams()
                     // Filename match
                     if (persistedFilename != null) {
                         val nextFilename = run {
@@ -584,12 +599,20 @@ object StreamsRepository {
             } else {
                 current.autoPlayCandidates.drop(1)
             }
-            hasNext = remaining.isNotEmpty()
+            val permitted = if (!isIos && stream.isInstalledAddonStream) {
+                val settings = PlayerSettingsRepository.uiState.value
+                if (!settings.streamAutoPlayFallbackOnFailure || !PlaybackConnectivity.online()) emptyList()
+                else remaining.filter { it.addonId == stream.addonId }
+                    .distinctBy { it.playerSourceIdentityKey() }
+                    .take((settings.streamAutoPlayFallbackMaxSources - current.autoPlayFailures).coerceAtLeast(0))
+            } else remaining
+            hasNext = permitted.isNotEmpty()
             current.copy(
-                autoPlayStream = remaining.firstOrNull(),
-                autoPlayCandidates = remaining,
-                isDirectAutoPlayFlow = remaining.isNotEmpty(),
-                showDirectAutoPlayOverlay = remaining.isNotEmpty(),
+                autoPlayFailures = current.autoPlayFailures + 1,
+                autoPlayStream = permitted.firstOrNull(),
+                autoPlayCandidates = permitted,
+                isDirectAutoPlayFlow = hasNext,
+                showDirectAutoPlayOverlay = hasNext,
                 overlayMessage = null,
             )
         }

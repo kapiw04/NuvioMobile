@@ -175,6 +175,7 @@ private fun StreamItem.preparationKey(): String {
     val resolve = clientResolve
     if (resolve != null) {
         return listOf(
+            addonId,
             resolve.service.orEmpty().lowercase(),
             resolve.infoHash.orEmpty().lowercase(),
             resolve.fileIdx?.toString().orEmpty(),
@@ -185,7 +186,7 @@ private fun StreamItem.preparationKey(): String {
     }
 
     return listOf(
-        addonId.lowercase(),
+        addonId,
         infoHash.orEmpty().lowercase(),
         fileIdx?.toString().orEmpty(),
         behaviorHints.filename.orEmpty().lowercase(),

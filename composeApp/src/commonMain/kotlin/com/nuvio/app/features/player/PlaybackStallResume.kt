@@ -37,7 +37,8 @@ internal class PlaybackReopenSession(
             failure = failure,
             positionMs = positionMs,
             durationMs = durationMs,
-            resumeAlreadyAttempted = resumeAlreadyAttempted,
+            // Some broken servers alternate READY and EOF indefinitely without advancing.
+            resumeAlreadyAttempted = resumeAlreadyAttempted || resumeGeneration >= 2,
         ) ?: return false
         resumeAlreadyAttempted = true
         probeAttempted = true

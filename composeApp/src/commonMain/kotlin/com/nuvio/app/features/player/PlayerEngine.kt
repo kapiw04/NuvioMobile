@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
+    val bandwidthBps: Long? get() = null
+    val credentialsRejected: Boolean get() = false
+    val decoderFailed: Boolean get() = false
     val playbackEngine: AndroidPlaybackEngine? get() = null
     fun play()
     fun pause()

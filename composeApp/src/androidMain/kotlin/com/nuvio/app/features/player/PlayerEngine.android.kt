@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.datasource.HttpDataSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 
@@ -111,7 +114,21 @@ import java.util.concurrent.atomic.AtomicReference
 private const val TAG = "NuvioPlayer"
 private const val PLAYER_DIAGNOSTIC_TAG = "NuvioPlayerDiag"
 
+// Fail fast only for a definitive rejection of the requested URL. Keep Media3's
+// retry policy for transient errors, subtitle requests and individual adaptive segments.
+@androidx.annotation.OptIn(UnstableApi::class)
+private class PlaybackLinkErrorPolicy(private val url: String) : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val status = (loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        if (loadErrorInfo.loadEventInfo.dataSpec.uri.toString() == url &&
+            (status == 401 || status == 403 || status == 404 || status == 410)
+        ) return C.TIME_UNSET
+        return super.getRetryDelayMsFor(loadErrorInfo)
+    }
+}
+
 private class PlaybackDiagnostics {
+    var bandwidthBps: Long? = null
     var prepareStartedAtMs: Long = 0L
     var attempt: Int = 0
 }
@@ -575,6 +592,9 @@ private fun ExoPlayerSurface(
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
 
+        val linkErrorPolicy = if (playerSettings.streamAutoPlayFallbackOnFailure && sourceUrl.isWebStream()) {
+            PlaybackLinkErrorPolicy(sourceUrl)
+        } else null
         val player = if (useLibass) {
             // Set render scale before building the player
             val scaleValue = when (playerSettings.libassRenderScale) {
@@ -593,6 +613,7 @@ private fun ExoPlayerSurface(
                 audioDelayUsProvider = audioDelayUs::get,
                 drmSessionManagerProvider = drmSessionManagerProvider,
             ).also { builtPlayer ->
+                linkErrorPolicy?.let { builtPlayer.getAssMediaSourceFactoryCompat()?.setLoadErrorHandlingPolicy(it) }
                 builtPlayer.getAssHandlerCompat()?.applyAssFontScaleCompat(
                     playerSettings.assSubtitleStyle.assScale.toFloat(),
                 )
@@ -615,7 +636,10 @@ private fun ExoPlayerSurface(
             val mediaSourceFactory = DefaultMediaSourceFactory(
                 dataSourceFactory,
                 extractorsFactory,
-            ).apply { drmSessionManagerProvider?.let(::setDrmSessionManagerProvider) }
+            ).apply {
+                drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
+                linkErrorPolicy?.let(::setLoadErrorHandlingPolicy)
+            }
 
             playerBuilder
                 .setRenderersFactory(renderersFactory)
@@ -1012,6 +1036,15 @@ private fun ExoPlayerSurface(
         }
         exoPlayer.addListener(listener)
         val usenetStartupListener = object : AnalyticsListener {
+            override fun onBandwidthEstimate(
+                eventTime: AnalyticsListener.EventTime,
+                totalLoadTimeMs: Int,
+                totalBytesLoaded: Long,
+                bitrateEstimate: Long,
+            ) {
+                if (totalBytesLoaded > 0 && bitrateEstimate > 0) playbackDiagnostics.bandwidthBps = bitrateEstimate
+            }
+
             override fun onVideoDecoderInitialized(
                 eventTime: AnalyticsListener.EventTime,
                 decoderName: String,
@@ -1098,6 +1131,11 @@ private fun ExoPlayerSurface(
         onControllerReady(
             autoSyncCoordinator.wrap(object : PlayerEngineController { // AutoSync hook
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
+                override val bandwidthBps get() = playbackDiagnostics.bandwidthBps
+                override val decoderFailed get() = exoPlayer.playerError?.isDecoderFailure() == true
+                override val credentialsRejected get() = generateSequence<Throwable>(exoPlayer.playerError) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                    .any { it.responseCode == 401 || it.responseCode == 403 || it.responseCode == 410 }
 
                 private val audioTrackCache = AudioTrackCache()
 

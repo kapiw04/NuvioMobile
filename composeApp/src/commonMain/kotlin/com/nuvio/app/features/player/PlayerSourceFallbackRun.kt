@@ -66,6 +66,8 @@ internal fun PlayerScreenRuntime.restartSourceFallback(
     sourceUrl: String,
     autoSelection: PlayerSourceFallbackTried?,
 ) {
+    cancelSmartRecovery()
+    recovery = RecoverySession()
     sourceFallbackJob?.cancel()
     autoSelectedSourceUrl = sourceUrl.takeIf { autoSelection != null && it.isNotBlank() }
     sourceFallbackAttempts = autoSelection?.attempts ?: 0

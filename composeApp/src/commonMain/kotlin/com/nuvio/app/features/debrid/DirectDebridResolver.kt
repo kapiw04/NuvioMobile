@@ -310,6 +310,7 @@ private fun StreamItem.debridResolveCacheKey(season: Int?, episode: Int?): Strin
         val apiKey = account.apiKey.trim().takeIf { it.isNotBlank() } ?: return null
         val identity = infoHash ?: torrentMagnetUri ?: behaviorHints.filename ?: return null
         return listOf(
+            addonId,
             account.provider.id,
             apiKey.stableFingerprint(),
             identity.trim().lowercase(),
@@ -335,6 +336,7 @@ private fun StreamItem.debridResolveCacheKey(season: Int?, episode: Int?): Strin
         ?: return null
 
     return listOf(
+        addonId,
         providerId,
         apiKey.stableFingerprint(),
         identity.trim().lowercase(),

@@ -2697,4 +2697,10 @@
     </plurals>
     <string name="player_android_libmpv_output_gpu_next_desc">Modern libmpv renderer with higher quality processing.</string>
     <string name="player_android_libmpv_output_gpu_desc">Compatibility renderer for devices that have issues with GPU next.</string>
+    <string name="smart_failover">Smart Failover</string>
+    <string name="smart_failover_summary">Recover from failed links and persistent buffering within the same installed add-on. Applies to manual picks too.</string>
+    <string name="smart_waiting">Waiting for connection…</string>
+    <string name="smart_searching">Finding another source…</string>
+    <string name="smart_switching">Resuming playback…</string>
+    <string name="smart_exhausted">No suitable alternative in this add-on. Choose a source to continue.</string>
 </resources>

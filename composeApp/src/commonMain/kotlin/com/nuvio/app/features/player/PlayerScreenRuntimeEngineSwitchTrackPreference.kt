@@ -22,7 +22,7 @@ private enum class SubtitleCarryOverOutcome {
  * the selection can be restored on the new engine even though track ids and ordering differ.
  */
 internal fun PlayerScreenRuntime.rememberCurrentTrackPreferenceForEngineSwitch(
-    targetEngine: AndroidPlaybackEngine,
+    targetEngine: AndroidPlaybackEngine?,
 ) {
     val audio = captureCurrentAudioSelectionForEngineSwitch()
     val subtitle = captureCurrentSubtitleSelectionForEngineSwitch()
@@ -112,7 +112,7 @@ internal fun PlayerScreenRuntime.applyPendingEngineSwitchTrackPreference() {
         return
     }
     val engine = controller.playbackEngine
-    if (engine != null && engine != pending.targetEngine) {
+    if (pending.targetEngine != null && engine != null && engine != pending.targetEngine) {
         // Another engine took over: the carry-over does not apply.
         clearPendingEngineSwitchTrackPreference()
         return
@@ -234,7 +234,7 @@ private fun findCarriedOverAudioTrack(
                 (targetLanguage == null || audioTrackMatchesLanguage(track, targetLanguage))
         }?.let { return it }
     }
-    if (targetName != null) {
+    if (targetName != null && targetLanguage == null) {
         tracks.firstOrNull { track -> track.label.trim().lowercase() == targetName }?.let { return it }
     }
     if (targetLanguage != null) {
@@ -266,7 +266,7 @@ private fun findCarriedOverSubtitleTrack(
         ?.let { return it }
     // Last resort: the same label.
     val targetName = preference.subtitleName?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
-    if (targetName != null) {
+    if (targetName != null && preference.subtitleLanguage.isNullOrBlank()) {
         tracks.firstOrNull { track -> track.label.trim().lowercase() == targetName }?.let { return it }
     }
     return null
